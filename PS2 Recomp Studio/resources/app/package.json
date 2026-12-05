@@ -1,0 +1,8 @@
+{
+  "name": "ps2-recomp-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turn PS2 games into native PC programs (built on PS2Recomp)",
+  "main": "electron/main.cjs",
+  "type": "module"
+}

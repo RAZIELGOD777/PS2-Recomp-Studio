@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PS2 Recomp Studio</title>
+<style>
+:root {
+  --bg: #0c0a10; --panel: #17131d; --panel2: #1d1825; --line: #2c2536; --line2: #3a3147;
+  --text: #f1ecf6; --muted: #a497b3; --dim: #6e6380;
+  --accent: #3b8cff; --accent2: #9cc4ff; --ok: #3ddc97; --warn: #ffb547; --bad: #ff5d6c;
+  --mono: "Cascadia Mono", "Consolas", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line2); background: var(--panel2); border-radius: 8px; padding: 7px 13px; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: linear-gradient(135deg, #1f5fd1, #3b8cff); border-color: transparent; font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+button.small { padding: 4px 9px; font-size: 12.5px; }
+input[type=text] { font: inherit; color: var(--text); background: #100d15; border: 1px solid var(--line2); border-radius: 8px; padding: 7px 10px; outline: none; width: 100%; }
+input:focus { border-color: var(--accent); }
+.app { display: grid; grid-template-columns: 290px 1fr; grid-template-rows: 58px 1fr; height: 100vh; }
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 0 18px; border-bottom: 1px solid var(--line); background: #110e16; }
+.logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+.logo .mark { width: 30px; height: 30px; border-radius: 7px; background: #0b1a33; border: 1px solid #2b4a7a; position: relative; }
+.logo .mark::before { content: "PS2"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #9cc4ff; letter-spacing: .5px; }
+.logo small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.chip { font-size: 12px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.chip.ok { color: var(--ok); border-color: #1d5a43; }
+.chip.bad { color: var(--bad); border-color: #6b2a35; }
+aside { border-right: 1px solid var(--line); background: #110e16; display: flex; flex-direction: column; min-height: 0; }
+aside .head { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.projects { overflow: auto; padding: 0 10px 12px; flex: 1; }
+.proj { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; margin-bottom: 6px; }
+.proj:hover { background: var(--panel); }
+.proj.sel { background: var(--panel2); border-color: var(--line2); }
+.proj .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj .s { color: var(--muted); font-size: 12px; }
+.side-foot { padding: 12px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; min-height: 0; min-width: 0; }
+.steps { overflow: auto; padding: 16px; border-right: 1px solid var(--line); }
+.game { padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 14px; }
+.game h2 { margin: 0 0 4px; font-size: 18px; }
+.game .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.game .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.warnbox { margin-top: 10px; font-size: 12.5px; color: var(--warn); }
+.step { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 8px; }
+.step .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12.5px; background: #251f2e; color: var(--muted); }
+.step.done .num { background: #123a2b; color: var(--ok); }
+.step.running .num { background: #13284a; color: var(--accent); animation: pulse 1.2s infinite; }
+.step.failed .num { background: #3d1820; color: var(--bad); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px #e4394b22; } }
+.step .nm { font-weight: 600; }
+.step .ds { color: var(--muted); font-size: 12px; }
+.section { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; margin: 16px 2px 8px; }
+.runall { width: 100%; padding: 11px; font-size: 15px; margin-bottom: 6px; }
+.note { font-size: 12px; color: var(--muted); padding: 10px 12px; border: 1px dashed var(--line2); border-radius: 10px; margin-top: 12px; }
+.console { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ctool { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.ctool .title { font-weight: 600; }
+.ctool .grow { flex: 1; }
+.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: #251f2e; color: var(--muted); }
+.badge.running { background: #13284a; color: var(--accent); }
+.badge.success { background: #123a2b; color: var(--ok); }
+.badge.failed { background: #3d1820; color: var(--bad); }
+.log { flex: 1; overflow: auto; font: 12.5px/1.5 var(--mono); padding: 10px 14px; background: #08070b; white-space: pre-wrap; word-break: break-all; }
+.log .stderr { color: #ff8f99; }
+.log .ui { color: var(--accent2); }
+.log .cmd { color: #b9a6ff; }
+.empty { margin: auto; text-align: center; color: var(--muted); max-width: 520px; padding: 30px; grid-column: 1 / 3; align-self: center; }
+.empty h2 { color: var(--text); margin: 0 0 8px; }
+.drop { border: 2px dashed var(--line2); border-radius: 14px; padding: 28px; margin-top: 18px; }
+.err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
+</style>
+</head>
+<style>
+.hero { padding: 16px; border-radius: 14px; background: linear-gradient(160deg, #1a2440, #17131d 60%); border: 1px solid var(--line2); margin-bottom: 14px; }
+.hero h2 { margin: 0 0 2px; font-size: 19px; }
+.hero .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.state { margin: 10px 0 12px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); display: inline-block; }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.run { background: var(--accent); animation: pulse 1.2s infinite; } .dot.bad { background: var(--bad); }
+.bigplay { width: 100%; padding: 13px; font-size: 17px; border-radius: 11px; }
+.row2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.row2 button { font-size: 12.5px; padding: 7px 6px; }
+.card { padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 12px; }
+.card h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+.opt { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid #221c2a; }
+.opt:first-of-type { border-top: 0; }
+.opt .l { font-weight: 600; font-size: 13px; }
+.opt .h { color: var(--muted); font-size: 11.5px; }
+.opt .rb { font-size: 10.5px; color: var(--warn); border: 1px solid #5a4420; border-radius: 99px; padding: 0 6px; margin-left: 4px; font-weight: 500; }
+select { font: inherit; color: var(--text); background: #100d15; border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px; }
+.switch { position: relative; width: 38px; height: 21px; display: inline-block; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: #2b2435; border-radius: 99px; transition: .15s; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px; background: #cfc4dc; border-radius: 50%; transition: .15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(17px); background: #fff; }
+.pn { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.pn input { font-size: 12px; padding: 5px 8px; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+details.adv summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 6px 2px; }
+.tabs { display: flex; gap: 4px; }
+.tabs button { border-radius: 7px; padding: 4px 10px; font-size: 12.5px; background: transparent; }
+.tabs button.on { background: var(--panel2); border-color: var(--accent); }
+.pics { flex: 1; overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; align-content: start; background: #08070b; }
+.pics figure { margin: 0; background: #000; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+.pics img { width: 100%; display: block; image-rendering: auto; }
+.pics figcaption { font: 11px var(--mono); color: var(--muted); padding: 4px 7px; }
+.pics .none { color: var(--muted); grid-column: 1 / -1; padding: 30px; text-align: center; }
+.viewer { position: fixed; inset: 0; background: #000c; display: grid; place-items: center; z-index: 9; cursor: zoom-out; }
+.viewer img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+.keys { font-size: 12px; color: var(--muted); line-height: 1.7; }
+.keys b { color: var(--text); font-family: var(--mono); font-weight: 600; background: #221c2a; border-radius: 4px; padding: 0 5px; }
+.welcome { max-width: 640px; }
+.welcome ol { text-align: left; color: var(--muted); line-height: 1.8; }
+.welcome ol b { color: var(--text); }
+</style>
+<div class="app">
+  <header>
+    <div class="logo"><div class="mark"></div><div>PS2 Recomp Studio<small>PlayStation 2 games as PC programs, in a few clicks</small></div></div>
+    <div class="tools" id="tools"></div>
+  </header>
+  <aside>
+    <div class="head">
+      <button class="primary" id="addBtn">+ Add PS2 disc</button>
+      <input type="text" id="pathIn" placeholder="…or paste a .iso path and press Enter" />
+      <div class="err" id="addErr"></div>
+    </div>
+    <div class="projects" id="projects"></div>
+    <div class="side-foot" id="foot">Projects are saved next to the Studio.</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let state = { projects: [], sel: null, job: null, jobFrom: 0, lines: [], tab: "log", native: null, remote: true, picsKey: "" };
+try { state.sel = localStorage.getItem("ps2rs.sel"); state.tab = localStorage.getItem("ps2rs.tab") || "log"; } catch {}
+
+async function api(url, body) {
+  const r = await fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+const STEP_NAMES = { ghidra: "Ghidra", go: "Play", nativeBuild: "Build", nativePlay: "Play", nativeTest: "Test run", shortcut: "Desktop shortcut", exportGame: "Game program", exportSource: "Get source", buildSource: "Build my source", resetCard: "New memory card", nativeSetup: "Set up engine", nativeUpdate: "Update engine",
+  extract: "Read disc", analyze: "Analyze", recompile: "Recompile", build: "Build exe", learn: "Auto-learn", play: "Play", all: "Make PC version", forget: "Forget learned", setup: "Set up PS2Recomp" };
+const OLD_STEPS = [
+  { id: "all", nm: "Make PC version", ds: "All of the steps below, one after another." },
+  { id: "extract", nm: "1 · Read the disc", ds: "Copy the boot program and small files out of the disc image." },
+  { id: "analyze", nm: "2 · Analyze", ds: "Find the functions and the PS2 library calls." },
+  { id: "recompile", nm: "3 · Recompile", ds: "Translate the R5900 code to C++ with PS2Recomp." },
+  { id: "build", nm: "4 · Build exe", ds: "Compile it with the PS2Recomp runtime (needs Visual Studio 2022 C++)." },
+  { id: "learn", nm: "5 · Auto-learn", ds: "Run the game a few times and add code it reached that was missed." },
+  { id: "play", nm: "6 · Play", ds: "Start the PS2Recomp build." },
+  { id: "forget", nm: "Forget learned code", ds: "Set the learned list aside if a rebuild made things worse." },
+];
+
+function renderTools(t) {
+  const n = state.native || t.native || {};
+  $("#tools").innerHTML = [
+    `<span class="chip ${n.ready ? "ok" : ""}">${n.ready ? "Engine ready" : "Engine sets itself up on the first Play"}</span>`,
+    `<button class="small" id="engBtn">${n.ready ? "Update engine" : "Set up engine now"}</button>`,
+    `<span class="chip ${t.ghidra && t.ghidra.found && t.ghidra.cpus.cpu ? "ok" : ""}" title="${t.ghidra && t.ghidra.found ? esc(t.ghidra.dir) : "Optional: install Ghidra 12+ in ~/.local/opt"}">${t.ghidra && t.ghidra.found ? "Ghidra " + esc(t.ghidra.version) + (t.ghidra.cpus.cpu ? "" : " (no EE extension)") : "Ghidra not found"}</span>`,
+  ].join("");
+  state.tools = t;
+  $("#engBtn").onclick = () => run(null, n.ready ? "nativeUpdate" : "nativeSetup");
+}
+
+function renderList() {
+  const el = $("#projects");
+  if (!state.projects.length) { el.innerHTML = `<div class="proj"><div class="s">No games yet.</div></div>`; return; }
+  el.innerHTML = state.projects.map((p) => {
+    const busy = p.job && p.job.status === "running";
+    const st = p.running ? "playing" : busy ? (STEP_NAMES[p.job.step] || p.job.step) + "…" : (p.opts.engine === "native" ? (p.needsBuild ? (p.native ? "rebuild on Play" : "not built") : "ready") : (p.exe ? "ready (PS2Recomp)" : "not built"));
+    return `<div class="proj ${p.id === state.sel ? "sel" : ""}" data-id="${esc(p.id)}"><div class="t">${esc(p.title)}</div><div class="s">${esc(p.serial || p.elf)} · ${esc(st)}</div></div>`;
+  }).join("");
+  el.querySelectorAll(".proj[data-id]").forEach((d) => (d.onclick = () => select(d.dataset.id)));
+}
+
+function gameState(p) {
+  const busy = p.job && p.job.status === "running";
+  if (p.running) return ["run", "Playing now. Close the game window (or press Stop) to end."];
+  if (busy) return ["run", `${STEP_NAMES[p.job.step] || p.job.step}… (see the log)`];
+  if (p.job && p.job.status === "failed") return ["bad", `${STEP_NAMES[p.job.step] || p.job.step} failed. The log says why; try the tips under "Game doesn't work?".`];
+  if (p.opts.engine === "ps2recomp") return p.exe ? ["ok", "PS2Recomp build ready."] : ["warn", "Not built with PS2Recomp yet; Play builds it first (experimental, slow)."];
+  if (!state.native || !state.native.ready) return ["warn", "First Play sets the engine up (about 320 MB download, a few minutes), then builds the game."];
+  if (!p.native) return ["warn", "Not built yet: Play builds it first (a few minutes, once)."];
+  if (p.needsBuild) return ["warn", "Options or engine changed: Play rebuilds it first."];
+  return ["ok", "Ready to play."];
+}
+
+const sw = (k, v) => `<label class="switch"><input type="checkbox" data-opt="${k}" ${v ? "checked" : ""}><span></span></label>`;
+const sel = (k, v, items) => `<select data-opt="${k}">${items.map(([val, txt]) => `<option value="${val}" ${String(v) === String(val) ? "selected" : ""}>${txt}</option>`).join("")}</select>`;
+const opt = (l, h, ctl, rebuild) => `<div class="opt"><div><div class="l">${l}${rebuild ? `<span class="rb">rebuild</span>` : ""}</div><div class="h">${h}</div></div><div>${ctl}</div></div>`;
+
+function renderMain() {
+  const p = state.projects.find((x) => x.id === state.sel);
+  const m = $("#main");
+  if (!p) {
+    m.innerHTML = `<div class="empty welcome"><h2>Play your PS2 games on the PC</h2>
+      <ol><li>Press <b>+ Add PS2 disc</b> and choose a disc image (<b>.iso</b>) of a game you own.</li>
+      <li>Press <b>▶ Play</b>. The first time the Studio downloads its engine and build tools (about 320 MB), then turns the game into a PC program (a few minutes). After that Play starts at once.</li>
+      <li>Change the picture, widescreen or controls under <b>Options</b> whenever you like.</li></ol>
+      <div class="drop">You can also drop a .iso file here, or paste its path in the box on the left.</div></div>
+      <div class="console" style="grid-column: 1 / 3; ${state.job ? "" : "display:none"}"><div class="ctool"><span class="title">Log</span><span class="badge" id="jobBadge">…</span></div><div class="log" id="log" style="max-height:40vh"></div></div>`;
+    paintLog();
+    return;
+  }
+  const busy = p.job && p.job.status === "running";
+  const o = p.opts, nat = o.engine === "native";
+  const [dot, text] = gameState(p);
+  m.innerHTML = `<div class="steps">
+    <div class="hero"><h2>${esc(p.title)}</h2>
+      <div class="meta">${esc([p.serial, p.elf !== p.serial ? p.elf : null, p.vmode].filter(Boolean).join(" · "))} · ${nat ? "native engine" : "PS2Recomp engine"}</div>
+      <div class="state"><span class="dot ${dot}"></span><span>${esc(text)}</span></div>
+      ${busy || p.running ? `<button class="bigplay" id="stopBtn">■ Stop</button>` : `<button class="primary bigplay" data-step="go">▶ Play</button>`}
+      <div class="row2">
+        <button data-step="${nat ? "nativeBuild" : "all"}" ${busy ? "disabled" : ""} title="Build (or rebuild) without starting the game">⚙ Build only</button>
+        <button data-step="nativeTest" ${busy || !nat ? "disabled" : ""} title="Run the game by itself for two minutes, pressing Start and X, and show what it drew">🧪 Test run</button>
+        <button data-step="shortcut" ${busy || !nat ? "disabled" : ""} title="A desktop icon that starts the game with these options">🖥 Shortcut</button>
+        <button data-step="exportGame" ${busy || !nat ? "disabled" : ""} title="Make (or update) the game's program (.exe on Windows, .sh on Linux) in the PC Game folder and show it">📁 Game program</button>
+      </div>
+      ${p.gameExe ? `<div class="meta" style="margin-top:8px;word-break:break-all">Game program: ${esc(p.gameExe)}</div>` : ""}
+    </div>
+
+    <div class="card"><h3>Options</h3>
+      ${opt("Engine", "Native (ps2-native-recomp) runs many more games; PS2Recomp is the older, experimental one.", sel("engine", o.engine, [["native", "Native (recommended)"], ["ps2recomp", "PS2Recomp (experimental)"]]))}
+      ${nat ? `
+      ${opt("Widescreen 16:9", "Tells the game the TV is 16:9. Not every game supports it; a widescreen patch below helps the others.", sw("widescreen", o.widescreen), true)}
+      ${opt("Resolution", "2× is sharper but needs a strong graphics card.", sel("scale", o.scale, [[1, "PS2 (1×)"], [2, "2× (sharper)"]]))}
+      ${opt("Graphics", "Direct3D 12 is the default on Windows; try Vulkan if the picture is wrong. Linux always uses Vulkan.", sel("gpu", o.gpu, [["auto", "Automatic"], ["dx12", "Direct3D 12"], ["vulkan", "Vulkan"]]))}
+      ${opt("Start in full screen", "F11 switches at any time.", sw("fullscreen", o.fullscreen))}
+      ${opt("Smooth slow-downs", "When the game runs slow, stretch the sound instead of chopping it.", sw("audioStretch", o.audioStretch))}
+      ${opt("Fast build", "Skip the test runs while building. Builds in about a minute; missed code is translated while you play (short pauses the first time).", sw("fastBuild", o.fastBuild), true)}
+      ${opt("Test-run length", "How long each build test run plays the game to find its code.", sel("exploreFrames", o.exploreFrames, [[1800, "30 s"], [3600, "1 min"], [7200, "2 min"], [14400, "4 min"]]), true)}
+      <div class="opt"><div><div class="l">PCSX2 patch <span class="rb">rebuild</span></div><div class="h">A .pnach file (widescreen, 60 fps and other community patches) built into the game.</div>
+        <div class="pn"><input type="text" data-opt="pnach" value="${esc(o.pnach)}" placeholder="no patch file" /><button class="small" id="pnachBtn">Choose…</button>${o.pnach ? `<button class="small" id="pnachClr">✕</button>` : ""}</div>
+        ${o.pnach ? `<div class="pn"><input type="text" data-opt="pnachSection" value="${esc(o.pnachSection)}" placeholder='section to switch on, e.g. Widescreen 16:9 (empty: only the lines outside sections)' /></div>` : ""}
+      </div><div></div></div>` : `<div class="opt"><div class="h">PS2Recomp has no options; its steps are under Advanced below.</div><div></div></div>`}
+    </div>
+
+    <div class="card"><h3>Source code (C++)</h3>
+      <div class="keys" style="margin-bottom:8px">The game's program translated to C++ that you can read, edit and build again. <b>Get source</b> copies it into the game's <b>Source</b> folder with a list of every function (FUNCTIONS.txt) and a short guide (README.md).
+      ${p.hasSource ? `<br>Source: ${p.source && p.source.functions ? p.source.functions + " functions · " : ""}${p.sourceExe ? "built" : "not built yet"}${p.sourceBuilt ? " " + new Date(p.sourceBuilt).toLocaleString() : ""}.` : ""}</div>
+      <div class="btns">
+        <button class="small" data-step="exportSource" ${busy || !nat ? "disabled" : ""} title="${p.hasSource ? "Copy a fresh translation; your edited Source folder is kept as Source-old-…" : "Copy the translated C++ into the Source folder"}">${p.hasSource ? "Get fresh source" : "Get source"}</button>
+        <button class="small" data-open="source" ${p.hasSource ? "" : "disabled"}>Open Source folder</button>
+        <button class="small" data-step="buildSource" ${busy || !nat ? "disabled" : ""}>Build my source</button>
+      </div>
+      ${opt("Play my source", "Play, Test run, Shortcut and the Game .exe use the program built from your Source folder.", sw("useSource", o.useSource))}
+    </div>
+
+    <div class="card"><h3>Ghidra</h3>
+      <div class="keys" style="margin-bottom:8px">A Ghidra project of the game's program (${esc(p.elf || "boot ELF")}) with the Emotion Engine processor: every function found and decompiled to C you can read, plus the project to explore in Ghidra itself.${p.steps && p.steps.ghidra ? (p.steps.ghidra.ok ? " Last run worked." : " Last run failed: see the log.") : ""}</div>
+      <div class="btns">
+        <button class="small" data-step="ghidra" ${busy || !(state.tools && state.tools.ghidra && state.tools.ghidra.found && state.tools.ghidra.cpus.cpu) ? "disabled" : ""}>Analyse &amp; decompile</button>
+        <button class="small" id="ghidraOpenBtn" ${p.ghidraProject ? "" : "disabled"}>Open in Ghidra</button>
+        <button class="small" data-open="ghidra" ${p.ghidraProject ? "" : "disabled"}>Decompiled C</button>
+      </div>
+      ${opt("Use Ghidra when building", "Each Build also refreshes the Ghidra project and the decompiled C (adds several minutes).", sw("ghidra", o.ghidra))}
+    </div>
+
+    <div class="card"><h3>Saves and files</h3>
+      <div class="btns">
+        <button class="small" data-open="memcard">Saves folder</button>
+        <button class="small" data-step="resetCard" ${busy || !nat ? "disabled" : ""}>New memory card</button>
+        <button class="small" data-open="logs">Logs</button>
+        <button class="small" data-open="dir">Game folder</button>
+        <button class="small" data-open="native">Engine folder</button>
+      </div>
+    </div>
+
+    <div class="card"><h3>Playing</h3>
+      <div class="keys"><b>F1</b> all keys and settings · <b>W A S D</b> left stick · <b>Esc</b> Start · <b>F5</b>/<b>F8</b> quick save/load · <b>F11</b> full screen · <b>F2</b> picture style · <b>F9</b> mark a problem in the log. A game controller works too.</div>
+    </div>
+
+    <div class="card"><h3>Game doesn't work?</h3>
+      <div class="keys">1. Press <b>Test run</b> and look at the pictures on the right. 2. Try <b>Graphics: Vulkan</b>, or switch <b>Fast build</b> off and use a longer test run. 3. Update the engine (top right): it gets fixes often. 4. Ask Claude: the logs are in the Logs folder, and with the switch below Claude can run builds and test runs here.</div>
+      <div class="note" style="margin-top:8px"><label><input type="checkbox" id="remoteChk" ${state.remote ? "checked" : ""}> Let Claude run Studio steps (from files in the Studio's <b>remote</b> folder)</label></div>
+    </div>
+
+    <details class="adv"><summary>Advanced: PS2Recomp engine steps</summary>
+      ${OLD_STEPS.map((s) => `<div class="step"><div class="num">${s.id === "forget" ? "↺" : "·"}</div><div><div class="nm">${s.nm}</div><div class="ds">${s.ds}</div></div>
+        <button class="small" data-step="${s.id}" ${busy ? "disabled" : ""}>Run</button></div>`).join("")}
+      <div class="step"><div class="num">⚒</div><div><div class="nm">Set up PS2Recomp</div><div class="ds">Download and build PS2Recomp (needs Git and Visual Studio 2022 with C++).</div></div><button class="small" data-step="setup">Run</button></div>
+    </details>
+  </div>
+  <div class="console">
+    <div class="ctool"><div class="tabs"><button data-tab="log" class="${state.tab === "log" ? "on" : ""}">Log</button><button data-tab="pics" class="${state.tab === "pics" ? "on" : ""}">Pictures${p.shots ? ` (${p.shots})` : ""}</button></div>
+      <span class="badge ${p.job ? p.job.status : ""}" id="jobBadge">${p.job ? esc((STEP_NAMES[p.job.step] || p.job.step) + " · " + p.job.status) : "idle"}</span><span class="grow"></span></div>
+    <div class="log" id="log" style="${state.tab === "log" ? "" : "display:none"}"></div>
+    <div class="pics" id="pics" style="${state.tab === "pics" ? "" : "display:none"}"></div>
+  </div>`;
+  m.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => run(p.id, b.dataset.step)));
+  const gb = $("#ghidraOpenBtn"); if (gb) gb.onclick = () => api("/api/ghidra-open", { id: p.id }).catch((e) => alert(e.message));
+  m.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("/api/open", { id: p.id, what: b.dataset.open })));
+  m.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; try { localStorage.setItem("ps2rs.tab", state.tab); } catch {} renderMain(); }));
+  m.querySelectorAll("[data-opt]").forEach((el) => {
+    const ev = el.type === "text" ? "change" : "change";
+    el.addEventListener(ev, () => setOpt(p.id, el.dataset.opt, el.type === "checkbox" ? el.checked : el.value));
+  });
+  const sb = $("#stopBtn"); if (sb) sb.onclick = () => api("/api/stop", { id: p.id }).then(refresh);
+  const pb = $("#pnachBtn"); if (pb) pb.onclick = async () => { const r = await api("/api/pickPnach", {}); if (r.file) setOpt(p.id, "pnach", r.file); };
+  const pc = $("#pnachClr"); if (pc) pc.onclick = () => setOpt(p.id, "pnach", "");
+  const rc = $("#remoteChk"); if (rc) rc.onchange = async () => { const r = await api("/api/remote", { on: rc.checked }); state.remote = r.remote; };
+  paintLog();
+  if (state.tab === "pics") paintPics(p, true);
+}
+
+async function setOpt(id, k, v) {
+  try { await api("/api/options", { id, opts: { [k]: v } }); lastSig = ""; await refresh(); } catch (e) { state.lines.push({ k: "stderr", t: e.message }); paintLog(); }
+}
+
+async function paintPics(p, force) {
+  const el = $("#pics");
+  if (!el) return;
+  const key = p.id + ":" + p.shots + ":" + (p.job ? p.job.id + p.job.status : "");
+  if (!force && key === state.picsKey) return;
+  state.picsKey = key;
+  try {
+    const r = await api(`/api/shots?id=${encodeURIComponent(p.id)}`);
+    if (!r.shots.length) { el.innerHTML = `<div class="none">No pictures yet. Press <b>Test run</b>: the game plays by itself for two minutes and its screen is saved every 10 seconds.</div>`; return; }
+    const t = Date.now();
+    el.innerHTML = r.shots.map((s) => {
+      const q = `id=${encodeURIComponent(p.id)}&set=${s.set}&file=${encodeURIComponent(s.file)}&t=${t}`;
+      const f = +((s.file.match(/(\d+)/) || [0, 0])[1]);
+      return `<figure data-big="/api/shot?${q}&big=1"><img loading="lazy" src="/api/shot?${q}" /><figcaption>${s.set === "test" ? "test run" : "build test"} · frame ${f} (${(f / 60).toFixed(0)} s)</figcaption></figure>`;
+    }).join("");
+    el.querySelectorAll("figure").forEach((f) => (f.onclick = () => {
+      const v = document.createElement("div"); v.className = "viewer"; v.innerHTML = `<img src="${f.dataset.big}" />`; v.onclick = () => v.remove(); document.body.appendChild(v);
+    }));
+  } catch (e) { el.innerHTML = `<div class="none">${esc(e.message)}</div>`; }
+}
+
+function paintLog() {
+  const el = $("#log");
+  if (!el) return;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.innerHTML = state.lines.map((l) => `<div class="${l.k}">${esc(l.t)}</div>`).join("");
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+
+function select(id) {
+  state.sel = id;
+  try { localStorage.setItem("ps2rs.sel", id); } catch {}
+  const p = state.projects.find((x) => x.id === id);
+  state.job = p && p.job ? p.job.id : null; state.jobFrom = 0; state.lines = []; state.picsKey = "";
+  renderList(); renderMain();
+}
+
+async function run(id, step) {
+  try {
+    const r = await api("/api/run", { id, step });
+    state.job = r.job; state.jobFrom = 0; state.lines = [];
+    if (step === "nativeTest") { state.tab = "log"; }
+    lastSig = ""; await refresh();
+  } catch (e) { state.lines.push({ k: "stderr", t: e.message }); paintLog(); }
+}
+
+async function addPath(path) {
+  $("#addErr").textContent = "";
+  try { const r = await api("/api/add", { path }); await refresh(); select(r.project.id); } catch (e) { $("#addErr").textContent = e.message; }
+}
+$("#addBtn").onclick = async () => {
+  $("#addErr").textContent = "";
+  try { const r = await api("/api/pick", {}); if (r.project) { await refresh(); select(r.project.id); } } catch (e) { $("#addErr").textContent = e.message; }
+};
+$("#pathIn").onkeydown = (e) => { if (e.key === "Enter" && e.target.value.trim()) { addPath(e.target.value); e.target.value = ""; } };
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f && f.path) addPath(f.path);
+  else $("#addErr").textContent = "Drop did not give a file path; use Add PS2 disc instead.";
+});
+
+let lastSig = "";
+async function refresh() {
+  try {
+    const r = await api("/api/projects");
+    state.projects = r.projects;
+    state.remote = r.remote;
+    const nsig = JSON.stringify(r.native);
+    if (nsig !== JSON.stringify(state.native)) { state.native = r.native; renderTools({ native: r.native }); }
+    if (!state.sel && r.setupJob && r.setupJob.id !== state.job) { state.job = r.setupJob.id; state.jobFrom = 0; state.lines = []; }
+    $("#foot").textContent = "Projects: " + r.root + "\\Projects";
+    const p = state.projects.find((x) => x.id === state.sel);
+    if (p && p.job && p.job.id !== state.job) { state.job = p.job.id; state.jobFrom = 0; state.lines = []; }
+    const sig = JSON.stringify(state.projects.map((x) => [x.id, x.exe, x.running, x.job && [x.job.id, x.job.status], x.steps, x.title, x.opts, x.needsBuild, x.native, x.shots, x.gameExe, x.hasSource, x.sourceExe, x.source, x.sourceBuilt])) + state.sel + !!state.job + state.remote + nsig;
+    if (sig !== lastSig) {
+      const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.opt;
+      lastSig = sig; renderList();
+      if (!focused) renderMain();
+    }
+  } catch {}
+}
+async function pollJob() {
+  if (state.job) {
+    try {
+      const r = await api(`/api/job/${state.job}?from=${state.jobFrom}`);
+      if (r.lines.length) { state.lines.push(...r.lines); state.jobFrom = r.total; if (state.lines.length > 4000) state.lines.splice(0, state.lines.length - 4000); paintLog(); }
+      const b = $("#jobBadge"); if (b) { b.className = "badge " + r.status; b.textContent = (STEP_NAMES[r.step] || r.step) + " · " + r.status; }
+      if (r.status !== "running" && r.step === "nativeTest" && state.tab !== "pics") { const p = state.projects.find((x) => x.id === state.sel); if (p && p.job && p.job.id === state.job && state.shownPics !== state.job) { state.shownPics = state.job; state.tab = "pics"; renderMain(); } }
+    } catch {}
+  }
+}
+api("/api/tools").then(renderTools).catch(() => {});
+refresh();
+setInterval(refresh, 1500);
+setInterval(pollJob, 400);
+</script>
+</body>
+</html>
