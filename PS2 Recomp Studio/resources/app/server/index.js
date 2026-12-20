@@ -48,10 +48,13 @@ const isoFound = new Map();
 function resolveIso(iso) {
   if (!iso || process.platform === "win32" || fs.existsSync(iso)) return iso;
   if (isoFound.has(iso) && fs.existsSync(isoFound.get(iso))) return isoFound.get(iso);
-  const m = String(iso).match(/^[A-Za-z]:[\\/](.*)$/);
+  // "D:\PS2\Game.iso" from Windows, or a Linux path on a drive that is mounted elsewhere now
+  // (/run/media/<user>/<old drive>/PS2/Game.iso, /media/<user>/<drive>/..., /mnt/<drive>/...)
+  const user = os.userInfo().username;
+  const m = String(iso).match(/^[A-Za-z]:[\\/](.*)$/) ||
+    String(iso).match(new RegExp(`^/(?:run/media/${user}|media/${user}|media|mnt)/[^/]+/(.*)$`));
   if (!m) return iso;
   const rel = m[1].split(/[\\/]+/).filter(Boolean);
-  const user = os.userInfo().username;
   const roots = [];
   for (const base of [`/run/media/${user}`, `/media/${user}`, "/media", "/mnt"]) {
     try { for (const e of fs.readdirSync(base, { withFileTypes: true })) if (e.isDirectory()) roots.push(path.join(base, e.name)); } catch {}
@@ -874,12 +877,42 @@ async function stepGhidra(job, p) {
       fs.writeFileSync(elf, iso.read(f.lba, f.size));
     } finally { iso.close(); }
   }
+  const common = { log: (t, k) => log(job, t, k === "out" ? "ui" : k), track: (c) => (job.child = c), language: "r5900:LE:32:default", loader: null,
+    missingHint: "the PS2 CPU needs ghidra-emotionengine-reloaded: github.com/chaoticgd/ghidra-emotionengine-reloaded" };
   log(job, `Ghidra: ${p.elf} with the Emotion Engine (R5900) processor. Decompiling a whole PS2 game takes a while (progress below).`, "ui");
-  await ghidraAnalyze({ log: (t, k) => log(job, t, k === "out" ? "ui" : k), track: (c) => (job.child = c), projectDir: p.dir, image: elf, language: "r5900:LE:32:default", loader: null,
-    missingHint: "the PS2 CPU needs ghidra-emotionengine-reloaded: github.com/chaoticgd/ghidra-emotionengine-reloaded" });
+  await ghidraAnalyze({ ...common, projectDir: p.dir, image: elf });
+  // the game proper, when the disc boots a loader: analysed the same way, its C next to the loader's
+  for (const g of native.programs(p)) {
+    const home = native.programHome(p, g), name = path.basename(g.file);
+    log(job, `Ghidra: ${name}, the program the loader starts…`, "ui");
+    fs.mkdirSync(home, { recursive: true });
+    await ghidraAnalyze({ ...common, projectDir: home, image: g.file });
+    fs.copyFileSync(path.join(home, "ghidra", "decomp", "all.c"), path.join(p.dir, "ghidra", "decomp", name + ".c"));
+  }
 }
+/** everything the game is made of has been through Ghidra */
+const ghidraDone = (p) => fs.existsSync(path.join(p.dir, "ghidra", "decomp", "all.c")) && native.programs(p).every((g) => fs.existsSync(path.join(native.programHome(p, g), "ghidra", "decomp", "all.c")));
 
-const STEPS = { go: stepGo, nativeSetup: (j) => native.setup(j), nativeUpdate: (j) => native.update(j), nativeBuild: async (j, p) => { await native.build(j, p); if (native.opts(loadProject(p.id)).ghidra) await stepGhidra(j, loadProject(p.id)); }, ghidra: stepGhidra, nativePlay: (j, p) => native.play(j, p), nativeTest: (j, p) => native.test(j, p), nativeCollect: async (j, p) => native.collect(j, p), shortcut: (j, p) => native.shortcut(j, p), exportSource: async (j, p) => { const d = await native.exportSource(j, p); openFolder(d); }, buildSource: (j, p) => native.buildSource(j, p), checkExe: async (j, p) => {
+async function decompileBuild(job, p) {
+  // the engine's build first: its test run shows which programs the disc really starts
+  if (native.baseNeedsBuild(p)) { await native.build(job, p); p = loadProject(p.id); }
+  if (!ghidraDone(p)) {
+    const g = ghidraStatus({ cpu: "r5900:LE:32:default" });
+    if (g.found && g.cpus.cpu) await stepGhidra(job, p);
+    else log(job, "Ghidra with the PS2 processor was not found: going on without function names.", "ui");
+  } else log(job, "Reusing the project's Ghidra analysis. Use Analyse & decompile to refresh it.", "ui");
+  p = loadProject(p.id);
+  if (!fs.existsSync(path.join(native.sourceDir(p), "table.cpp"))) await native.exportSource(job, p);
+  else if (native.sourceOutdated(p) && native.sourceEdits(p).length) {
+    const edits = native.sourceEdits(p);
+    log(job, `Building your edited source (${edits.slice(0, 5).join(", ")}${edits.length > 5 ? ", …" : ""}). It is older than the game's latest build: Get fresh source writes new code and keeps this folder as a copy.`, "ui");
+  } else if (native.sourceOutdated(p)) {
+    log(job, "This source was made by an older Studio or from an older build of the game: writing it again (the old folder is kept).", "ui");
+    await native.exportSource(job, p);
+  } else log(job, "Building the source you have, with your edits. Get fresh source starts over from the game.", "ui");
+  await native.buildSource(job, loadProject(p.id));
+}
+const STEPS = { decompileBuild, go: stepGo, nativeSetup: (j) => native.setup(j), nativeUpdate: (j) => native.update(j), nativeBuild: async (j, p) => { await native.build(j, p); if (native.opts(loadProject(p.id)).ghidra) await stepGhidra(j, loadProject(p.id)); }, ghidra: stepGhidra, nativePlay: (j, p) => native.play(j, p), nativeTest: (j, p) => native.test(j, p), nativeCollect: async (j, p) => native.collect(j, p), shortcut: (j, p) => native.shortcut(j, p), appimage: async (j, p) => { await native.appimage(j, p); openFolder(path.join(os.homedir(), "AppImages")); }, exportSource: async (j, p) => { const d = await native.exportSource(j, p); openFolder(d); }, buildSource: (j, p) => native.buildSource(j, p), checkExe: async (j, p) => {
     const t = native.exportExe(p), logs = path.join(p.dir, "memcard", "logs");
     const before = new Set(fs.existsSync(logs) ? fs.readdirSync(logs) : []);
     const c = spawn(t, [], { detached: true, cwd: path.dirname(t) }); c.unref();
@@ -985,9 +1018,15 @@ async function handle(req, res) {
       return send(res, 200, { root: ROOT, toolsReady: !!(toolPath("ps2_recomp") && toolPath("ps2_analyzer")), remote: remoteEnabled(),
         setupJob: [...jobs.values()].filter((j) => j.project === "_setup").map((j) => ({ id: j.id, step: j.step, status: j.status })).pop() || null,
         native: native.status(), defaults: DEFAULT_OPTS,
-        projects: listProjects().map((p) => ({ ...p, gameExe: fs.existsSync(native.exportExe(p)) ? native.exportExe(p) : null, hasSource: fs.existsSync(path.join(native.sourceDir(p), "table.cpp")), sourceExe: fs.existsSync(path.join(native.modDir(p), "ps2run" + (process.platform === "win32" ? ".exe" : ""))), opts: native.opts(p), needsBuild: native.needsBuild(p), ghidraProject: fs.existsSync(path.join(p.dir, "ghidra", "game.gpr")), shots: native.shots(p).length, running: running.has(p.id), job: [...jobs.values()].filter((j) => j.project === p.id).map((j) => ({ id: j.id, step: j.step, status: j.status, progress: j.progress })).pop() || null })) });
+        projects: listProjects().map((p) => ({ ...p, gameExe: fs.existsSync(native.exportExe(p)) ? native.exportExe(p) : null, hasSource: fs.existsSync(path.join(native.sourceDir(p), "table.cpp")), sourceExe: !!native.sourceReady(p), source: native.sourceInfo(p), sourceBuilt: native.sourceInfo(p)?.built || (!native.sourceInfo(p)?.format && native.opts(p).sourceLang === "cpp" ? p.sourceBuilt : null), opts: native.opts(p), needsBuild: native.needsBuild(p), ghidraDecomp: fs.existsSync(path.join(p.dir, "ghidra", "decomp", "all.c")), ghidraProject: fs.existsSync(path.join(p.dir, "ghidra", "game.gpr")), shots: native.shots(p).length, cover: fs.existsSync(path.join(p.dir, "cover.png")) ? Math.round(fs.statSync(path.join(p.dir, "cover.png")).mtimeMs) : 0, running: running.has(p.id), job: [...jobs.values()].filter((j) => j.project === p.id).map((j) => ({ id: j.id, step: j.step, status: j.status, progress: j.progress })).pop() || null })) });
     }
-    if (u.pathname === "/api/tools") { const vs = process.platform === "win32" ? await findVS() : null; return send(res, 200, { vs: vs ? vs.gen : null, git: !!(await which("git")), cmake: !!((await which("cmake")) || (vs && vs.cmake)), tools: !!toolPath("ps2_recomp"), native: native.status(), ghidra: ghidraStatus({ cpu: "r5900:LE:32:default" }) }); }
+    if (u.pathname === "/api/tools") { const vs = process.platform === "win32" ? await findVS() : null; return send(res, 200, { vs: vs ? vs.gen : null, git: !!(await which("git")), cmake: !!((await which("cmake")) || (vs && vs.cmake)), tools: !!toolPath("ps2_recomp"), native: native.status(), rustc: !!(await which("rustc")) || fs.existsSync(path.join(os.homedir(), ".cargo", "bin", "rustc")), ghidra: ghidraStatus({ cpu: "r5900:LE:32:default" }) }); }
+    if (u.pathname === "/api/cover") {
+      const p = loadProject(u.searchParams.get("id"));
+      const f = path.join(p.dir, "cover.png");
+      if (!fs.existsSync(f)) return send(res, 404, { error: "no cover" });
+      return send(res, 200, fs.readFileSync(f), "image/png");
+    }
     if (u.pathname === "/api/shots") { const p = loadProject(u.searchParams.get("id")); return send(res, 200, { shots: native.shots(p) }); }
     if (u.pathname === "/api/shot") {
       const p = loadProject(u.searchParams.get("id"));
@@ -997,8 +1036,8 @@ async function handle(req, res) {
     }
     if (req.method === "POST") {
       const b = await bodyOf(req);
-      if (u.pathname === "/api/pick") { const f = await pickIso(); if (!f) return send(res, 200, { cancelled: true }); return send(res, 200, { project: addDisc(f) }); }
-      if (u.pathname === "/api/add") return send(res, 200, { project: addDisc(b.path) });
+      if (u.pathname === "/api/pick") { const f = await pickIso(); if (!f) return send(res, 200, { cancelled: true }); const pr = addDisc(f); fetchCovers(); return send(res, 200, { project: pr }); }
+      if (u.pathname === "/api/add") { const pr = addDisc(b.path); fetchCovers(); return send(res, 200, { project: pr }); }
       if (u.pathname === "/api/run") { const j = await startStep(b.id, b.step); return send(res, 200, { job: j.id }); }
       if (u.pathname === "/api/stop") { if (b.id) { const p = loadProject(b.id); killGame(p); } for (const j of jobs.values()) if ((!b.id || j.project === b.id) && j.child) try { j.child.kill(); } catch {} return send(res, 200, { ok: true }); }
       if (u.pathname === "/api/open") {
@@ -1013,6 +1052,8 @@ async function handle(req, res) {
         const p = loadProject(b.id);
         const o = { ...native.opts(p) };
         for (const [k, v] of Object.entries(b.opts || {})) if (k in DEFAULT_OPTS) o[k] = typeof DEFAULT_OPTS[k] === "number" ? +v || DEFAULT_OPTS[k] : typeof DEFAULT_OPTS[k] === "boolean" ? !!v : String(v);
+        if (!["cpp","c","rust"].includes(o.sourceLang)) throw new Error("Select C, C++ or Rust.");
+        if (o.sourceLang !== native.opts(p).sourceLang && [...jobs.values()].some(j => j.project === p.id && j.status === "running")) throw new Error("Wait for the current job before switching languages.");
         p.opts = o; saveProject(p);
         return send(res, 200, { opts: o, needsBuild: native.needsBuild(loadProject(p.id)) });
       }
@@ -1027,10 +1068,96 @@ async function handle(req, res) {
   }
 }
 
+// ------------------------------------------------------------- covers --
+// Box art from the libretro thumbnails collection (Sony - PlayStation 2), saved as <project>/cover.png;
+// a game with none gets cover.miss so it is not looked up again.
+const COVER_REPO = "libretro-thumbnails/Sony_-_PlayStation_2";
+let coverNames = null, coverBusy = false;
+function coverNorm(s) {
+  return String(s).replace(/\.png$/i, "").replace(/\([^)]*\)|\[[^\]]*\]/g, " ").toLowerCase().replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ").split(" ").filter(Boolean)
+    .map((w) => ({ ii: "2", iii: "3", iv: "4", the: "", a: "" }[w] ?? w)).filter(Boolean).join(" ");
+}
+function coverBest(title, names) {
+  const t = coverNorm(title); if (!t) return null;
+  const tw = new Set(t.split(" "));
+  let best = null;
+  for (const n of names) {
+    const nn = coverNorm(n);
+    let score = nn === t ? 1000 : 0;
+    if (!score) { const nw = new Set(nn.split(" ")); let c = 0; for (const w of tw) if (nw.has(w)) c++; const j = (2 * c) / (tw.size + nw.size); if (j >= 0.8) score = Math.round(j * 900); }
+    if (!score) continue;
+    const r = n.includes("(USA") ? 0 : n.includes("(Europe") ? 1 : 2;
+    if (!best || score > best[0] || (score === best[0] && r < best[1])) best = [score, r, n];
+  }
+  return best && best[2];
+}
+async function coverList() {
+  if (coverNames) return coverNames;
+  const cache = path.join(TOOLS, "covers", "ps2-boxarts.txt");
+  try { if (Date.now() - fs.statSync(cache).mtimeMs < 30 * 86400e3) return (coverNames = fs.readFileSync(cache, "utf8").split("\n").filter(Boolean)); } catch {}
+  // the whole collection is too big for one listing, so: the top folder, then the box-art folder in it
+  const get = async (u) => { const r = await fetch(u, { headers: { "user-agent": "ps2-recomp-studio" } }); if (!r.ok) throw new Error("cover list: HTTP " + r.status); return r.json(); };
+  const top = await get(`https://api.github.com/repos/${COVER_REPO}/git/trees/master`);
+  const dir = (top.tree || []).find((e) => e.path === "Named_Boxarts");
+  if (!dir) throw new Error("cover list: no Named_Boxarts folder");
+  const list = ((await get(`https://api.github.com/repos/${COVER_REPO}/git/trees/${dir.sha}`)).tree || []).map((e) => e.path).filter((p) => p.endsWith(".png"));
+  if (list.length) { fs.mkdirSync(path.dirname(cache), { recursive: true }); fs.writeFileSync(cache, list.join("\n")); }
+  return (coverNames = list);
+}
+/** serial -> game name, from PCSX2's game index (cached for 30 days), for discs added before their name was known */
+async function serialNames() {
+  const cache = path.join(TOOLS, "covers", "ps2-serials.tsv");
+  try { if (Date.now() - fs.statSync(cache).mtimeMs < 30 * 86400e3) return new Map(fs.readFileSync(cache, "utf8").split("\n").filter(Boolean).map((l) => l.split("\t"))); } catch {}
+  const r = await fetch("https://raw.githubusercontent.com/PCSX2/pcsx2/master/bin/resources/GameIndex.yaml", { headers: { "user-agent": "ps2-recomp-studio" } });
+  if (!r.ok) throw new Error("game index: HTTP " + r.status);
+  const map = new Map();
+  let serial = null;
+  for (const line of (await r.text()).split("\n")) {
+    const m = line.match(/^([A-Z]{4}-\d{5}):\s*$/);
+    if (m) { serial = m[1]; continue; }
+    const n = serial && line.match(/^\s+name:\s*"?(.*?)"?\s*$/);
+    if (n) { map.set(serial, n[1].replace(/\\"/g, '"')); serial = null; }
+  }
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.writeFileSync(cache, [...map].map(([k, v]) => `${k}\t${v}`).join("\n"));
+  return map;
+}
+
+/** fetch missing covers in the background; quietly gives up when offline (and tries again next start) */
+async function fetchCovers() {
+  if (coverBusy) return; coverBusy = true;
+  try {
+    // games named only by their serial ("SLUS-20828") get their real name
+    const unnamed = listProjects().filter((p) => /^[A-Z]{4}-\d{5}$/.test(p.title));
+    if (unnamed.length) {
+      const names = await serialNames().catch(() => new Map());
+      for (const p of unnamed) {
+        const n = names.get(p.title);
+        if (!n) continue;
+        const q = loadProject(p.id); q.title = n; saveProject(q);
+        try { fs.rmSync(path.join(p.dir, "cover.miss"), { force: true }); } catch {}
+      }
+    }
+    const want = listProjects().filter((p) => !fs.existsSync(path.join(p.dir, "cover.png")) && !fs.existsSync(path.join(p.dir, "cover.miss")));
+    if (!want.length) return;
+    const names = await coverList();
+    for (const p of want) {
+      const n = coverBest(p.title, names);
+      if (!n) { fs.writeFileSync(path.join(p.dir, "cover.miss"), `no box art found for "${p.title}"\n`); continue; }
+      const r = await fetch(`https://raw.githubusercontent.com/${COVER_REPO}/master/Named_Boxarts/${encodeURIComponent(n)}`, { headers: { "user-agent": "ps2-recomp-studio" } });
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 1000) { fs.writeFileSync(path.join(p.dir, "cover.png.part"), buf); fs.renameSync(path.join(p.dir, "cover.png.part"), path.join(p.dir, "cover.png")); }
+    }
+  } catch {} finally { coverBusy = false; }
+}
+export { coverBest, coverNorm, fetchCovers };
+
 export function startServer({ port = 0, host = "127.0.0.1" } = {}) {
   return new Promise((resolve) => {
     const server = http.createServer(handle);
-    server.listen(port, host, () => resolve({ server, port: server.address().port }));
+    server.listen(port, host, () => { resolve({ server, port: server.address().port }); fetchCovers(); });
   });
 }
 

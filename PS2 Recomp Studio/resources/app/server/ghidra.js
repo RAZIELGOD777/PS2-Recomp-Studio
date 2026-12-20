@@ -74,7 +74,26 @@ export async function ghidraAnalyze(opts) {
   if (!g) throw new Error("Ghidra was not found. Install Ghidra 12 or newer (ghidra-sre.org) in ~/.local/opt or the Studio's Tools folder, then run this again.");
   if (!g.languages.has(opts.language)) throw new Error(`This Ghidra has no ${opts.language} processor (${opts.missingHint || "install the extension for it"}).`);
   const gdir = path.join(opts.projectDir, "ghidra");
-  fs.rmSync(gdir, { recursive: true, force: true });
+  const temp = fs.mkdtempSync(path.join(opts.projectDir, "analysis-"));
+  try {
+    const functions = await analyzeInto(opts, g, path.join(temp, "ghidra"));
+    const stage = path.join(temp, "ghidra");
+    if (!fs.existsSync(path.join(stage,"game.gpr")) ||
+        (opts.decompile !== false && !fs.existsSync(path.join(stage,"decomp","all.c"))))
+      throw new Error("Ghidra did not finish writing its analysis. Previous project kept.");
+    const backup = gdir + "-old-" + Date.now();
+    if (fs.existsSync(gdir)) fs.renameSync(gdir, backup);
+    try { fs.renameSync(stage, gdir); }
+    catch (err) {
+      if (fs.existsSync(backup)) fs.renameSync(backup, gdir);
+      throw err;
+    }
+    opts.log?.(`Ghidra found ${functions.length} functions. Decompiled C saved to ${path.join(gdir,"decomp","all.c")}`,"out");
+    return functions;
+  } finally { fs.rmSync(temp, { recursive:true, force:true }); }
+}
+
+async function analyzeInto(opts, g, gdir) {
   fs.mkdirSync(gdir, { recursive: true });
   const outFile = path.join(gdir, "functions.json");
   const decompDir = path.join(gdir, "decomp");
@@ -105,7 +124,7 @@ export async function ghidraAnalyze(opts) {
     child.on("close", (c) => resolve(c ?? 1));
   });
   if (code !== 0 || !fs.existsSync(outFile)) throw new Error(`Ghidra stopped (exit ${code}).`);
-  log(`Ghidra project: ${gprPath(opts.projectDir)} (Open in Ghidra), decompiled C: ${decompDir}`, "out");
+
   return JSON.parse(fs.readFileSync(outFile, "utf8"));
 }
 

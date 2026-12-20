@@ -59,6 +59,8 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; min-heigh
 .runall { width: 100%; padding: 11px; font-size: 15px; margin-bottom: 6px; }
 .note { font-size: 12px; color: var(--muted); padding: 10px 12px; border: 1px dashed var(--line2); border-radius: 10px; margin-top: 12px; }
 .console { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.idle-hint { margin: 18vh auto 0; text-align: center; color: var(--dim); line-height: 1.9; font-family: "Segoe UI", system-ui, sans-serif; }
+.idle-hint .big { font-size: 44px; opacity: .55; filter: drop-shadow(0 0 14px rgba(59,140,255,.5)); }
 .ctool { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .ctool .title { font-weight: 600; }
 .ctool .grow { flex: 1; }
@@ -74,6 +76,11 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; min-heigh
 .empty h2 { color: var(--text); margin: 0 0 8px; }
 .drop { border: 2px dashed var(--line2); border-radius: 14px; padding: 28px; margin-top: 18px; }
 .err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
+.source-card .lang { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; padding:4px; border-radius:11px; background:var(--bg); margin:10px 0; }
+.lang button { border:1px solid transparent; background:transparent; color:var(--muted); font-weight:600; }
+.lang button[aria-pressed=true] { background:#183663; color:#c8e2ff; border-color:#396eb7; }
+.source-card .rebuild { width:100%; margin:12px 0 8px; padding:10px; }
+.source-info { color:#92bdf5; font-size:12px; margin:13px 0 8px; }
 </style>
 </head>
 <style>
@@ -84,7 +91,20 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; min-heigh
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); display: inline-block; }
 .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.run { background: var(--accent); animation: pulse 1.2s infinite; } .dot.bad { background: var(--bad); }
 .bigplay { width: 100%; padding: 13px; font-size: 17px; border-radius: 11px; }
-.row2 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.row2 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+/* a soft glow in the accent colour when the mouse is over a button */
+button { transition: box-shadow .18s ease, border-color .18s ease, filter .18s ease, transform .12s ease; }
+button:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(59,140,255,.55), 0 0 14px 2px rgba(59,140,255,.38); }
+button.primary:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(156,196,255,.7), 0 0 22px 4px rgba(59,140,255,.55); }
+button:active:not(:disabled) { transform: translateY(1px); }
+#stopBtn:hover { box-shadow: 0 0 0 1px rgba(255,93,108,.6), 0 0 18px 3px rgba(255,93,108,.45); border-color: var(--bad); }
+.proj { display: flex; gap: 10px; align-items: center; transition: background .15s ease, box-shadow .18s ease; }
+.proj:hover { box-shadow: 0 0 12px 1px rgba(59,140,255,.18); }
+.proj .txt { min-width: 0; flex: 1; }
+.proj .cv { width: 36px; height: 50px; border-radius: 4px; object-fit: cover; flex: none; background: #0b1a33; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.proj .cv.none { display: grid; place-items: center; font-size: 9px; font-weight: 800; color: #9cc4ff; border: 1px solid #2b4a7a; }
+.hero { display: flow-root; }
+.hero .cover { float: right; height: 150px; max-width: 130px; object-fit: contain; border-radius: 8px; margin: 0 0 8px 14px; box-shadow: 0 6px 22px rgba(0,0,0,.6); }
 .row2 button { font-size: 12.5px; padding: 7px 6px; }
 .card { padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 12px; }
 .card h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
@@ -119,6 +139,11 @@ details.adv summary { cursor: pointer; color: var(--muted); font-size: 12.5px; p
 .welcome { max-width: 640px; }
 .welcome ol { text-align: left; color: var(--muted); line-height: 1.8; }
 .welcome ol b { color: var(--text); }
+.source-card .lang { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; padding:4px; border-radius:11px; background:var(--bg); margin:10px 0; }
+.lang button { border:1px solid transparent; background:transparent; color:var(--muted); font-weight:600; }
+.lang button[aria-pressed=true] { background:#183663; color:#c8e2ff; border-color:#396eb7; }
+.source-card .rebuild { width:100%; margin:12px 0 8px; padding:10px; }
+.source-info { color:#92bdf5; font-size:12px; margin:13px 0 8px; }
 </style>
 <div class="app">
   <header>
@@ -149,7 +174,9 @@ async function api(url, body) {
   return j;
 }
 
-const STEP_NAMES = { ghidra: "Ghidra", go: "Play", nativeBuild: "Build", nativePlay: "Play", nativeTest: "Test run", shortcut: "Desktop shortcut", exportGame: "Game program", exportSource: "Get source", buildSource: "Build my source", resetCard: "New memory card", nativeSetup: "Set up engine", nativeUpdate: "Update engine",
+const IS_LINUX = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const coverUrl = (p) => `/api/cover?id=${encodeURIComponent(p.id)}&v=${p.cover}`;
+const STEP_NAMES = { decompileBuild: "Decompile & rebuild", appimage: "Make AppImage", ghidra: "Ghidra", go: "Play", nativeBuild: "Build", nativePlay: "Play", nativeTest: "Test run", shortcut: "Desktop shortcut", exportGame: "Game program", exportSource: "Get source", buildSource: "Build my source", resetCard: "New memory card", nativeSetup: "Set up engine", nativeUpdate: "Update engine",
   extract: "Read disc", analyze: "Analyze", recompile: "Recompile", build: "Build exe", learn: "Auto-learn", play: "Play", all: "Make PC version", forget: "Forget learned", setup: "Set up PS2Recomp" };
 const OLD_STEPS = [
   { id: "all", nm: "Make PC version", ds: "All of the steps below, one after another." },
@@ -163,6 +190,7 @@ const OLD_STEPS = [
 ];
 
 function renderTools(t) {
+  t = { ...state.tools, ...t };
   const n = state.native || t.native || {};
   $("#tools").innerHTML = [
     `<span class="chip ${n.ready ? "ok" : ""}">${n.ready ? "Engine ready" : "Engine sets itself up on the first Play"}</span>`,
@@ -170,6 +198,7 @@ function renderTools(t) {
     `<span class="chip ${t.ghidra && t.ghidra.found && t.ghidra.cpus.cpu ? "ok" : ""}" title="${t.ghidra && t.ghidra.found ? esc(t.ghidra.dir) : "Optional: install Ghidra 12+ in ~/.local/opt"}">${t.ghidra && t.ghidra.found ? "Ghidra " + esc(t.ghidra.version) + (t.ghidra.cpus.cpu ? "" : " (no EE extension)") : "Ghidra not found"}</span>`,
   ].join("");
   state.tools = t;
+  if (t.ghidra) lastSig = "";
   $("#engBtn").onclick = () => run(null, n.ready ? "nativeUpdate" : "nativeSetup");
 }
 
@@ -179,7 +208,8 @@ function renderList() {
   el.innerHTML = state.projects.map((p) => {
     const busy = p.job && p.job.status === "running";
     const st = p.running ? "playing" : busy ? (STEP_NAMES[p.job.step] || p.job.step) + "…" : (p.opts.engine === "native" ? (p.needsBuild ? (p.native ? "rebuild on Play" : "not built") : "ready") : (p.exe ? "ready (PS2Recomp)" : "not built"));
-    return `<div class="proj ${p.id === state.sel ? "sel" : ""}" data-id="${esc(p.id)}"><div class="t">${esc(p.title)}</div><div class="s">${esc(p.serial || p.elf)} · ${esc(st)}</div></div>`;
+    const cv = p.cover ? `<img class="cv" loading="lazy" src="${coverUrl(p)}" alt="">` : `<div class="cv none">PS2</div>`;
+    return `<div class="proj ${p.id === state.sel ? "sel" : ""}" data-id="${esc(p.id)}">${cv}<div class="txt"><div class="t">${esc(p.title)}</div><div class="s">${esc(p.serial || p.elf)} · ${esc(st)}</div></div></div>`;
   }).join("");
   el.querySelectorAll(".proj[data-id]").forEach((d) => (d.onclick = () => select(d.dataset.id)));
 }
@@ -216,8 +246,12 @@ function renderMain() {
   const busy = p.job && p.job.status === "running";
   const o = p.opts, nat = o.engine === "native";
   const [dot, text] = gameState(p);
+  const language = { c: "C", cpp: "C++", rust: "Rust" }[o.sourceLang] || "C++";
+  const ghidraReady = !!state.tools?.ghidra?.cpus?.cpu;
+  const rustMissing = o.sourceLang === "rust" && state.tools?.rustc === false;
+  const locked = busy || !nat || p.running;
   m.innerHTML = `<div class="steps">
-    <div class="hero"><h2>${esc(p.title)}</h2>
+    <div class="hero">${p.cover ? `<img class="cover" src="${coverUrl(p)}" alt="">` : ""}<h2>${esc(p.title)}</h2>
       <div class="meta">${esc([p.serial, p.elf !== p.serial ? p.elf : null, p.vmode].filter(Boolean).join(" · "))} · ${nat ? "native engine" : "PS2Recomp engine"}</div>
       <div class="state"><span class="dot ${dot}"></span><span>${esc(text)}</span></div>
       ${busy || p.running ? `<button class="bigplay" id="stopBtn">■ Stop</button>` : `<button class="primary bigplay" data-step="go">▶ Play</button>`}
@@ -226,6 +260,7 @@ function renderMain() {
         <button data-step="nativeTest" ${busy || !nat ? "disabled" : ""} title="Run the game by itself for two minutes, pressing Start and X, and show what it drew">🧪 Test run</button>
         <button data-step="shortcut" ${busy || !nat ? "disabled" : ""} title="A desktop icon that starts the game with these options">🖥 Shortcut</button>
         <button data-step="exportGame" ${busy || !nat ? "disabled" : ""} title="Make (or update) the game's program (.exe on Windows, .sh on Linux) in the PC Game folder and show it">📁 Game program</button>
+        ${IS_LINUX ? `<button data-step="appimage" ${busy || !nat ? "disabled" : ""} title="One file in ~/AppImages that starts the game on any Linux PC: the game program, its code and the disc. It holds your disc, so keep it for yourself.">📦 AppImage</button>` : ""}
       </div>
       ${p.gameExe ? `<div class="meta" style="margin-top:8px;word-break:break-all">Game program: ${esc(p.gameExe)}</div>` : ""}
     </div>
@@ -234,7 +269,14 @@ function renderMain() {
       ${opt("Engine", "Native (ps2-native-recomp) runs many more games; PS2Recomp is the older, experimental one.", sel("engine", o.engine, [["native", "Native (recommended)"], ["ps2recomp", "PS2Recomp (experimental)"]]))}
       ${nat ? `
       ${opt("Widescreen 16:9", "Tells the game the TV is 16:9. Not every game supports it; a widescreen patch below helps the others.", sw("widescreen", o.widescreen), true)}
-      ${opt("Resolution", "2× is sharper but needs a strong graphics card.", sel("scale", o.scale, [[1, "PS2 (1×)"], [2, "2× (sharper)"]]))}
+      ${opt("Resolution", "Higher is sharper and needs a stronger graphics card. 3× is about 1440p, 4× about 4K.", sel("scale", o.scale, [[1, "PS2 (1×)"], [2, "2× (1080p)"], [3, "3× (1440p)"], [4, "4× (4K)"]]))}
+      ${opt("Picture style", "How the picture is scaled to your window. F2 switches while playing.", sel("look", o.look, [["auto", "Automatic (F2)"], ["crisp", "Crisp"], ["crisp_edges", "Crisp, smooth edges"], ["soft", "Soft (like a TV)"], ["soft_edges", "Soft, smooth edges"], ["sharp", "Sharp"], ["sharp_edges", "Sharp, smooth edges"]]))}
+      ${opt("Text and HUD", "How upscaled 2D art (text, icons, menus) is filtered at 2× and above.", sel("sharp2d", o.sharp2d, [["0", "Plain"], ["1", "Sharp"], ["2", "Sharpest"]]))}
+      ${opt("Smooth edges", "Smooths polygon edges at 2× and above.", sw("scaleEdges", o.scaleEdges))}
+      ${opt("Mipmaps", "Off makes far-away textures sharper, but they shimmer more.", sw("mipmap", o.mipmap))}
+      ${opt("Deinterlace", "Weaves interlaced pictures together. Turn off if moving pictures look doubled.", sw("deinterlace", o.deinterlace))}
+      ${opt("V-sync", "Mailbox: no tearing, little lag. Off: lowest lag, may tear.", sel("vsync", o.vsync, [["auto", "Automatic"], ["fifo", "On (V-sync)"], ["mailbox", "Mailbox"], ["immediate", "Off"]]))}
+      ${opt("Replacement textures", "Use texture packs from the game's <b>textures</b> folder (made with this game's texture dumps).", sw("textures", o.textures))}
       ${opt("Graphics", "Direct3D 12 is the default on Windows; try Vulkan if the picture is wrong. Linux always uses Vulkan.", sel("gpu", o.gpu, [["auto", "Automatic"], ["dx12", "Direct3D 12"], ["vulkan", "Vulkan"]]))}
       ${opt("Start in full screen", "F11 switches at any time.", sw("fullscreen", o.fullscreen))}
       ${opt("Smooth slow-downs", "When the game runs slow, stretch the sound instead of chopping it.", sw("audioStretch", o.audioStretch))}
@@ -246,23 +288,32 @@ function renderMain() {
       </div><div></div></div>` : `<div class="opt"><div class="h">PS2Recomp has no options; its steps are under Advanced below.</div><div></div></div>`}
     </div>
 
-    <div class="card"><h3>Source code (C++)</h3>
-      <div class="keys" style="margin-bottom:8px">The game's program translated to C++ that you can read, edit and build again. <b>Get source</b> copies it into the game's <b>Source</b> folder with a list of every function (FUNCTIONS.txt) and a short guide (README.md).
-      ${p.hasSource ? `<br>Source: ${p.source && p.source.functions ? p.source.functions + " functions · " : ""}${p.sourceExe ? "built" : "not built yet"}${p.sourceBuilt ? " " + new Date(p.sourceBuilt).toLocaleString() : ""}.` : ""}</div>
-      <div class="btns">
-        <button class="small" data-step="exportSource" ${busy || !nat ? "disabled" : ""} title="${p.hasSource ? "Copy a fresh translation; your edited Source folder is kept as Source-old-…" : "Copy the translated C++ into the Source folder"}">${p.hasSource ? "Get fresh source" : "Get source"}</button>
-        <button class="small" data-open="source" ${p.hasSource ? "" : "disabled"}>Open Source folder</button>
-        <button class="small" data-step="buildSource" ${busy || !nat ? "disabled" : ""}>Build my source</button>
+    <div class="card source-card">
+      <h3>Decompile &amp; rebuild</h3>
+      ${!nat ? `<button id="sourceEngine" class="small" ${busy || p.running ? "disabled" : ""}>Switch to native engine</button>` : ""}
+      <div class="lang" role="group" aria-label="Source language">
+        ${[["c","C"],["cpp","C++"],["rust","Rust"]].map(([id,label]) => `<button data-language="${id}" aria-pressed="${id === o.sourceLang}" ${locked ? "disabled" : ""}>${label}</button>`).join("")}
       </div>
-      ${opt("Play my source", "Play, Test run, Shortcut and the Game .exe use the program built from your Source folder.", sw("useSource", o.useSource))}
+      <div class="keys">${nat ? `The whole game program as ${language} you can edit, rebuilt into a program that runs. The PS2 runtime (graphics, sound, system) stays the engine’s C++.` : "Choose the native engine in Options to rebuild source."}
+      Each language has its own folder and executable.</div>
+      ${rustMissing ? '<div class="keys">Install rustc to build Rust source.</div>' : ""}
+      <button class="primary rebuild" data-step="decompileBuild" ${locked || rustMissing ? "disabled" : ""}>Decompile &amp; rebuild in ${language}</button>
+      <div class="keys">${p.ghidraDecomp ? "Reuses Ghidra’s function names." : ghidraReady ? "Ghidra finds the function names first (several minutes, once)." : "Without Ghidra the functions have no names."} ${p.hasSource ? "Builds your edits. Get fresh source starts over and keeps the old folder." : "Exports editable source and builds it."}</div>
+      <div class="source-info">${p.hasSource ? `${language} · ${p.source?.functions ?? "—"} functions · ${p.sourceExe ? "built" : "awaiting build"}` : "No " + language + " source exported yet"}</div>
+      <div class="btns">
+        <button class="small" data-step="exportSource" ${locked ? "disabled" : ""}>${p.hasSource ? "Get fresh source" : "Get source"}</button>
+        <button class="small" data-open="source" ${p.hasSource ? "" : "disabled"}>Open source</button>
+        <button class="small" data-step="buildSource" ${locked || rustMissing ? "disabled" : ""}>Build my source</button>
+      </div>
+      ${opt("Play my source", "Play and Test run start your " + language + " version. On after each rebuild; off plays the original.", sw("useSource", o.useSource))}
     </div>
 
-    <div class="card"><h3>Ghidra</h3>
-      <div class="keys" style="margin-bottom:8px">A Ghidra project of the game's program (${esc(p.elf || "boot ELF")}) with the Emotion Engine processor: every function found and decompiled to C you can read, plus the project to explore in Ghidra itself.${p.steps && p.steps.ghidra ? (p.steps.ghidra.ok ? " Last run worked." : " Last run failed: see the log.") : ""}</div>
+    <div class="card"><h3>Ghidra · R5900</h3>
+      <div class="keys" style="margin-bottom:8px">Read the decompiled C for ${esc(p.elf || "the boot ELF")} in all.c, and for programs its loader starts in files of their own. Easier to read than the source above, but only that one gets built.</div>
       <div class="btns">
         <button class="small" data-step="ghidra" ${busy || !(state.tools && state.tools.ghidra && state.tools.ghidra.found && state.tools.ghidra.cpus.cpu) ? "disabled" : ""}>Analyse &amp; decompile</button>
         <button class="small" id="ghidraOpenBtn" ${p.ghidraProject ? "" : "disabled"}>Open in Ghidra</button>
-        <button class="small" data-open="ghidra" ${p.ghidraProject ? "" : "disabled"}>Decompiled C</button>
+        <button class="small" data-open="ghidra" ${p.ghidraDecomp ? "" : "disabled"}>Decompiled C</button>
       </div>
       ${opt("Use Ghidra when building", "Each Build also refreshes the Ghidra project and the decompiled C (adds several minutes).", sw("ghidra", o.ghidra))}
     </div>
@@ -299,6 +350,13 @@ function renderMain() {
     <div class="pics" id="pics" style="${state.tab === "pics" ? "" : "display:none"}"></div>
   </div>`;
   m.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => run(p.id, b.dataset.step)));
+  const enableSource = $("#sourceEngine");
+  if (enableSource) enableSource.onclick = () => setOpt(p.id, "engine", "native");
+  m.querySelectorAll("[data-language]").forEach(b => b.onclick = async () => {
+    m.querySelectorAll("[data-language], [data-step]").forEach(el => el.disabled = true);
+    await setOpt(p.id, "sourceLang", b.dataset.language);
+    renderMain();
+  });
   const gb = $("#ghidraOpenBtn"); if (gb) gb.onclick = () => api("/api/ghidra-open", { id: p.id }).catch((e) => alert(e.message));
   m.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => api("/api/open", { id: p.id, what: b.dataset.open })));
   m.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; try { localStorage.setItem("ps2rs.tab", state.tab); } catch {} renderMain(); }));
@@ -343,7 +401,8 @@ function paintLog() {
   const el = $("#log");
   if (!el) return;
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-  el.innerHTML = state.lines.map((l) => `<div class="${l.k}">${esc(l.t)}</div>`).join("");
+  el.innerHTML = state.lines.length ? state.lines.map((l) => `<div class="${l.k}">${esc(l.t)}</div>`).join("")
+    : `<div class="idle-hint"><div class="big">🎮</div>Nothing running.<br>Press <b>▶ Play</b> or <b>🧪 Test run</b>: what happens shows here.<br>Test-run pictures are under <b>Pictures</b>.</div>`;
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
 
@@ -359,7 +418,7 @@ async function run(id, step) {
   try {
     const r = await api("/api/run", { id, step });
     state.job = r.job; state.jobFrom = 0; state.lines = [];
-    if (step === "nativeTest") { state.tab = "log"; }
+    if (["nativeTest", "decompileBuild","buildSource","ghidra","exportSource"].includes(step)) { state.tab = "log"; }
     lastSig = ""; await refresh();
   } catch (e) { state.lines.push({ k: "stderr", t: e.message }); paintLog(); }
 }
@@ -390,10 +449,10 @@ async function refresh() {
     const nsig = JSON.stringify(r.native);
     if (nsig !== JSON.stringify(state.native)) { state.native = r.native; renderTools({ native: r.native }); }
     if (!state.sel && r.setupJob && r.setupJob.id !== state.job) { state.job = r.setupJob.id; state.jobFrom = 0; state.lines = []; }
-    $("#foot").textContent = "Projects: " + r.root + "\\Projects";
+    $("#foot").textContent = "Projects: " + r.root + (r.root.includes("/") ? "/Projects" : "\\Projects");
     const p = state.projects.find((x) => x.id === state.sel);
     if (p && p.job && p.job.id !== state.job) { state.job = p.job.id; state.jobFrom = 0; state.lines = []; }
-    const sig = JSON.stringify(state.projects.map((x) => [x.id, x.exe, x.running, x.job && [x.job.id, x.job.status], x.steps, x.title, x.opts, x.needsBuild, x.native, x.shots, x.gameExe, x.hasSource, x.sourceExe, x.source, x.sourceBuilt])) + state.sel + !!state.job + state.remote + nsig;
+    const sig = JSON.stringify(state.projects.map((x) => [x.id, x.exe, x.running, x.job && [x.job.id, x.job.status], x.steps, x.title, x.opts, x.needsBuild, x.native, x.shots, x.gameExe, x.hasSource, x.sourceExe, x.source, x.sourceBuilt, x.ghidraProject, x.ghidraDecomp])) + state.sel + !!state.job + state.remote + nsig;
     if (sig !== lastSig) {
       const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.opt;
       lastSig = sig; renderList();
